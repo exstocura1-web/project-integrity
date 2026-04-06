@@ -1,0 +1,19 @@
+[Unit]
+Description=OpenClaw Taplio Agent Stack
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/openclaw-taplio
+RemainAfterExit=yes
+# Use docker-compose.yml only. Do not add docker-compose.proxy.yml here if n8n (or anything else) already binds 80/443.
+# For TLS in front of OpenClaw, use the Hostinger n8n+Caddy stack or another reverse proxy — not a second Caddy on :80.
+ExecStart=/usr/bin/docker compose -f docker-compose.yml up -d --remove-orphans
+ExecStop=/usr/bin/docker compose -f docker-compose.yml down
+TimeoutStartSec=0
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target

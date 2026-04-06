@@ -1,0 +1,146 @@
+# Generic Telegram OpenClaw stack (main + ops). Browserless is optional (profile `browser`).
+services:
+  openclaw:
+    image: ${OPENCLAW_IMAGE}
+    container_name: openclaw-taplio-agent
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - OPENCLAW_PROVIDER=${OPENCLAW_PROVIDER}
+      - OPENCLAW_MODEL=${OPENCLAW_MODEL}
+      - OPENCLAW_CONFIG=/etc/openclaw/brain.yml
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+      - TELEGRAM_ALLOWED_CHAT_IDS=${TELEGRAM_ALLOWED_CHAT_IDS}
+      - AGENT_MAX_STEPS=${AGENT_MAX_STEPS}
+      - AGENT_TIMEZONE=${AGENT_TIMEZONE}
+      - DAILY_POST_LIMIT=${DAILY_POST_LIMIT}
+      - DRY_RUN=${DRY_RUN}
+    volumes:
+      - ./config/openclaw-brain.yml:/etc/openclaw/brain.yml:ro
+      - openclaw_taplio_state:/home/node/.openclaw
+    ports:
+      - "${OPENCLAW_PORT}:3000"
+    networks:
+      - openclaw_net
+
+  openclaw_ops:
+    profiles:
+      - ops
+    image: ${OPENCLAW_IMAGE}
+    container_name: openclaw-ops-agent
+    restart: unless-stopped
+    depends_on:
+      - exsto_ops_relay
+    env_file:
+      - .env
+    environment:
+      - OPENCLAW_PROVIDER=${OPENCLAW_PROVIDER}
+      - OPENCLAW_MODEL=${OPENCLAW_MODEL_OPS:-${OPENCLAW_MODEL}}
+      - OPENCLAW_CONFIG=/etc/openclaw/openclaw-ops-brain.yml
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_OPS_BOT_TOKEN}
+      - TELEGRAM_ALLOWED_CHAT_IDS=${TELEGRAM_OPS_ALLOWED_CHAT_IDS}
+      - BROWSER_WS_ENDPOINT=
+      - TAPLIO_EMAIL=
+      - TAPLIO_PASSWORD=
+      - LINKEDIN_EMAIL=
+      - LINKEDIN_PASSWORD=
+      - AGENT_MAX_STEPS=${AGENT_MAX_STEPS_OPS:-${AGENT_MAX_STEPS}}
+      - AGENT_TIMEZONE=${AGENT_TIMEZONE}
+      - DAILY_POST_LIMIT=${DAILY_POST_LIMIT_OPS:-0}
+      - DRY_RUN=${DRY_RUN_OPS:-${DRY_RUN}}
+      - OPENCLAW_GATEWAY_TOKEN=${OPENCLAW_GATEWAY_TOKEN_OPS:-${OPENCLAW_GATEWAY_TOKEN:-}}
+      - EXSTO_AGENT_DB_URL=${EXSTO_AGENT_DB_URL:-https://exsto-agent-db-production.up.railway.app}
+      - PROJECT_INTEGRITY_URL=${PROJECT_INTEGRITY_URL:-https://project-integrity-production-2839.up.railway.app}
+      - N8N_WEBHOOK_URL=${N8N_WEBHOOK_URL:-https://n8n.exstocura.com}
+    volumes:
+      - ./config/openclaw-ops-brain.yml:/etc/openclaw/openclaw-ops-brain.yml:ro
+      - ./config/ops-workspace:/home/node/.openclaw/workspace:ro
+      - openclaw_ops_state:/home/node/.openclaw
+    ports:
+      - "${OPENCLAW_OPS_PORT:-3330}:3000"
+    networks:
+      - openclaw_net
+
+  exsto_ops_relay:
+    profiles:
+      - ops
+    build:
+      context: ./ops-relay
+      dockerfile: Dockerfile
+    container_name: exsto-ops-relay
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - PORT=3995
+      - OPS_RELAY_TOKEN=${OPS_RELAY_TOKEN:-}
+      - EXSTO_AGENT_DB_URL=${EXSTO_AGENT_DB_URL:-https://exsto-agent-db-production.up.railway.app}
+      - PROJECT_INTEGRITY_URL=${PROJECT_INTEGRITY_URL:-https://project-integrity-production-2839.up.railway.app}
+      - N8N_WEBHOOK_URL=${N8N_WEBHOOK_URL:-https://n8n.exstocura.com}
+      - WORKFLOWS_CATALOG_PATH=/app/catalog.json
+    volumes:
+      - ./config/n8n-workflows-catalog.json:/app/catalog.json:ro
+    expose:
+      - "3995"
+    networks:
+      - openclaw_net
+
+  teams-relay:
+    build:
+      context: ./teams-relay
+      dockerfile: Dockerfile
+    container_name: openclaw-teams-relay
+    restart: unless-stopped
+    profiles:
+      - teams
+    env_file:
+      - .env
+    environment:
+      - PORT=3978
+      - MICROSOFT_APP_ID=${MICROSOFT_APP_ID}
+      - MICROSOFT_APP_PASSWORD=${MICROSOFT_APP_PASSWORD}
+      - MICROSOFT_APP_TENANT_ID=${MICROSOFT_APP_TENANT_ID:-}
+      - MICROSOFT_APP_TYPE=${MICROSOFT_APP_TYPE:-MultiTenant}
+      - OPENCLAW_URL=http://openclaw:3000
+      - OPENCLAW_GATEWAY_TOKEN=${OPENCLAW_GATEWAY_TOKEN:-}
+      - OPENCLAW_GATEWAY_MODEL=${OPENCLAW_GATEWAY_MODEL:-openclaw/default}
+      - OPENCLAW_TIMEOUT_MS=${OPENCLAW_TIMEOUT_MS:-14000}
+      - ALLOWED_TEAMS_USER_IDS=${ALLOWED_TEAMS_USER_IDS:-}
+    depends_on:
+      - openclaw
+    networks:
+      - openclaw_net
+
+  browser:
+    profiles:
+      - browser
+    image: ghcr.io/browserless/chromium:latest
+    container_name: openclaw-browser
+    restart: unless-stopped
+    environment:
+      - TOKEN=${BROWSERLESS_TOKEN}
+      - MAX_CONCURRENT_SESSIONS=5
+      - PREBOOT_CHROME=true
+      - ENABLE_DEBUGGER=false
+      - EXIT_ON_HEALTH_FAILURE=true
+      - CONNECTION_TIMEOUT=120000
+      - DEFAULT_STEALTH=true
+      - CORS=true
+    ports:
+      - "${BROWSERLESS_PORT}:3000"
+    networks:
+      - openclaw_net
+
+networks:
+  openclaw_net:
+
+volumes:
+  openclaw_taplio_state:
+  openclaw_ops_state:

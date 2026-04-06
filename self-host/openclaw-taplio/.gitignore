@@ -1,0 +1,4 @@
+.env
+logs/
+# Ops workspace secrets (copy from relay-endpoints.example.md on the VPS)
+config/ops-workspace/relay-endpoints.md

@@ -1,0 +1,52 @@
+{
+  "agent": {
+    "name": "openclaw-taplio-agent",
+    "image": "ghcr.io/openclaw/openclaw:latest",
+    "port": 3310,
+    "provider": "openai",
+    "model": "gpt-4.1",
+    "dryRun": true,
+    "maxSteps": 40,
+    "timezone": "America/Chicago",
+    "dailyPostLimit": 1
+  },
+  "telegram": {
+    "enabled": true,
+    "botToken": "REPLACE_WITH_REAL_TELEGRAM_BOT_TOKEN",
+    "allowedChatIds": [
+      "REPLACE_WITH_NUMERIC_CHAT_ID"
+    ]
+  },
+  "browser": {
+    "enabled": true,
+    "service": "browserless",
+    "port": 3320,
+    "token": "REPLACE_WITH_LONG_RANDOM_SECRET",
+    "wsEndpoint": "ws://browser:3000?token=REPLACE_WITH_LONG_RANDOM_SECRET"
+  },
+  "credentials": {
+    "openaiApiKey": "REPLACE_WITH_REAL_OPENAI_KEY",
+    "anthropicApiKey": "",
+    "googleApiKey": "",
+    "taplioEmail": "",
+    "taplioPassword": "",
+    "linkedinEmail": "",
+    "linkedinPassword": ""
+  },
+  "opsAgent": {
+    "enabled": false,
+    "port": 3330,
+    "publicDomain": "agents-ops.exstocura.com",
+    "provider": "openai",
+    "model": "gpt-4.1-mini",
+    "dryRun": true,
+    "maxSteps": 60,
+    "dailyPostLimit": 0,
+    "telegram": {
+      "botToken": "REPLACE_WITH_SECOND_TELEGRAM_BOT_TOKEN",
+      "allowedChatIds": [
+        "REPLACE_WITH_NUMERIC_CHAT_ID"
+      ]
+    }
+  }
+}

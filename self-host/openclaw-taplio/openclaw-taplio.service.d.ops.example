@@ -1,0 +1,12 @@
+# Enable the second OpenClaw container (openclaw-ops-agent) when using systemd.
+#
+#   sudo mkdir -p /etc/systemd/system/openclaw-taplio.service.d
+#   sudo cp /opt/openclaw-taplio/openclaw-taplio.service.d.ops.example \
+#           /etc/systemd/system/openclaw-taplio.service.d/ops.conf
+#   sudo systemctl daemon-reload
+#   sudo systemctl restart openclaw-taplio
+#
+# Requires TELEGRAM_OPS_BOT_TOKEN + TELEGRAM_OPS_ALLOWED_CHAT_IDS in /opt/openclaw-taplio/.env
+
+[Service]
+Environment=COMPOSE_PROFILES=ops
