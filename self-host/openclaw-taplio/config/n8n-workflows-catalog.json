@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "updated": "2026-04-06",
+  "note": "Edit this file to match webhooks you expose on n8n.exstocura.com. webhook_path is the path segment after /webhook/.",
+  "workflows": [
+    {
+      "name": "SmartPM PDF Ingestion Agent",
+      "webhook_path": "REPLACE_IMPORT_PATH_FROM_N8N",
+      "description": "Ingest SmartPM narrative PDFs from email pipeline (set real webhook path after import)."
+    },
+    {
+      "name": "SmartPM Market Intelligence Agent",
+      "webhook_path": "REPLACE_OR_USE_SCHEDULE_TRIGGER",
+      "description": "Polls SmartPM → exsto-agent-db; usually schedule-driven, not chat-triggered."
+    },
+    {
+      "name": "pm-finance-agent-v1",
+      "webhook_path": "REPLACE_FROM_N8N_WEBHOOK_NODE",
+      "description": "Weekly financial decision brief (see exsto-agent-db finance runbook)."
+    },
+    {
+      "name": "OpenClaw × Teams orchestration (template)",
+      "webhook_path": "openclaw-ops",
+      "description": "Template path from n8n-workflows repo; import and set production path."
+    }
+  ]
+}

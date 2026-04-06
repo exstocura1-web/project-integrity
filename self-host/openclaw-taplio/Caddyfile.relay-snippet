@@ -1,0 +1,19 @@
+# Append this block to Caddyfile when using profile `ops` + exsto_ops_relay.
+# Set OPS_RELAY_DOMAIN in .env to the same host as OPS_RELAY_PUBLIC_URL (e.g. ops-relay.exstocura.com).
+# Rebuild Caddy: docker compose -f docker-compose.yml -f docker-compose.proxy.yml --profile ops up -d
+
+{$OPS_RELAY_DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+	handle {
+		reverse_proxy exsto_ops_relay:3995 {
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Real-IP {remote_host}
+		}
+	}
+}

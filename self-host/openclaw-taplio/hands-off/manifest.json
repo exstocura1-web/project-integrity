@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "version": 1,
+  "description": "Hands-off deploy: edit this file, double-click or run Install-FromManifest.ps1. Set remoteSteps.opsProfile true after TELEGRAM_OPS_* are in openclaw-agent.json (opsAgent.enabled) or .env.",
+
+  "vps": {
+    "host": "72.62.83.136",
+    "user": "root",
+    "sshPort": 22,
+    "remoteStackPath": "/opt/openclaw-taplio",
+    "strictHostKeyChecking": false,
+    "knownHostsPath": "",
+    "privateKeyPath": ""
+  },
+
+  "local": {
+    "repoRoot": "C:\\Exsto",
+    "stackRelativePath": "self-host\\openclaw-taplio"
+  },
+
+  "agentConfig": {
+    "source": "example",
+    "path": "",
+    "comment": "source: example copies openclaw-agent.example.json on VPS to openclaw-agent.json; path: use a local JSON file and upload it as openclaw-agent.json"
+  },
+
+  "remoteSteps": {
+    "installJq": true,
+    "renderEnv": true,
+    "allowPlaceholdersInJson": true,
+    "dedupeSystemdProxy": true,
+    "composeRemoveOrphans": true,
+    "restartService": true,
+    "showStatus": true,
+    "opsProfile": true
+  }
+}

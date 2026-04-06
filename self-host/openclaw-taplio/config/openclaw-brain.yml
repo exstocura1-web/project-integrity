@@ -1,0 +1,24 @@
+# OpenClaw gateway config (read-only mount at /etc/openclaw/brain.yml).
+# Legacy brain block kept for compatibility; embedded agent uses agents.defaults.model (provider/model id).
+brain:
+  provider: openai
+  model: gpt-4.1
+
+agents:
+  defaults:
+    model:
+      primary: openai/gpt-4.1
+    models:
+      openai/gpt-4.1:
+        alias: GPT
+
+# Provider auth: OPENAI_API_KEY from compose env. Do not declare partial models.providers here
+# (schema requires baseUrl + models[]); bundled `openai` plugin supplies the catalog.
+
+# DMs: allowlist (no pairing codes). Use dmPolicy: open + allowFrom: ["*"] to allow everyone.
+channels:
+  telegram:
+    enabled: true
+    dmPolicy: allowlist
+    allowFrom:
+      - tg:7593150539
