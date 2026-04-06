@@ -116,6 +116,69 @@ async function startServer() {
     res.status(200).json({ ok: true, service: "project-integrity-api" });
   });
 
+  // n8n SmartPM PDF ingest → governance triage (Firestore audit trail)
+  app.post("/api/workflow/triage", async (req, res) => {
+    const scheduleId = String(req.body?.scheduleId ?? "").trim();
+    const projectName = String(req.body?.projectName ?? "").trim();
+    const healthScoreRaw = req.body?.healthScore;
+    const healthScore =
+      healthScoreRaw === null || healthScoreRaw === undefined || healthScoreRaw === ""
+        ? NaN
+        : Number(healthScoreRaw);
+    const riskFlags = Array.isArray(req.body?.riskFlags)
+      ? (req.body.riskFlags as unknown[]).map((x) => String(x))
+      : [];
+
+    if (!scheduleId || !projectName) {
+      res.status(400).json({ error: "scheduleId and projectName are required" });
+      return;
+    }
+
+    const triageId = randomUUID();
+    const scoreBad = Number.isFinite(healthScore) && healthScore < 60;
+    const tooManyRisks = riskFlags.length > 2;
+    const highRisk = scoreBad || tooManyRisks;
+    const riskLevel = highRisk ? "HIGH_RISK" : "NORMAL";
+
+    if (adminDb) {
+      try {
+        await adminDb
+          .collection("triage_events")
+          .doc(triageId)
+          .set({
+            scheduleId,
+            projectName,
+            healthScore: Number.isFinite(healthScore) ? healthScore : null,
+            riskFlags,
+            riskLevel,
+            highRiskFlag: highRisk,
+            highRiskReasons: [
+              ...(scoreBad ? ["health_score_below_60"] : []),
+              ...(tooManyRisks ? ["risk_flags_gt_2"] : []),
+            ],
+            createdAt: FieldValue.serverTimestamp(),
+            source: "smartpm_pdf_n8n",
+          });
+      } catch (e: any) {
+        console.error("/api/workflow/triage Firestore write failed:", e);
+        res.status(500).json({ error: e?.message || "Firestore write failed" });
+        return;
+      }
+    } else {
+      console.warn("/api/workflow/triage: Firestore not configured; triage logged to stdout only");
+      console.log("[triage_events]", {
+        triageId,
+        scheduleId,
+        projectName,
+        healthScore,
+        riskFlags,
+        riskLevel,
+      });
+    }
+
+    res.json({ ok: true, triageId, riskLevel });
+  });
+
   // OneDrive OAuth Configuration
   const ONEDRIVE_CLIENT_ID = process.env.ONEDRIVE_CLIENT_ID;
   const ONEDRIVE_CLIENT_SECRET = process.env.ONEDRIVE_CLIENT_SECRET;
