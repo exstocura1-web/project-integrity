@@ -1,7 +1,7 @@
 type SummarizeResponse = { summary: string };
 type AnalyzeRiskResponse = { analysis: string };
-type BirResponse = { analysis: string; model: string; methodology: string };
-type TriageResponse = { report: string; model: string; methodology: string };
+type ScheduleReviewResponse = { analysis: string; model: string; methodology: string };
+type TimeImpactResponse = { report: string; model: string; methodology: string };
 type PortfolioResponse = { engagements: any[]; generatedAt?: string; note?: string };
 
 const API_BASE_URL = (
@@ -72,24 +72,24 @@ export async function fetchPortfolioEngagements(): Promise<PortfolioResponse> {
   return (await res.json()) as PortfolioResponse;
 }
 
-/** POST /api/ai/bir — BIR™ analysis from Firestore XER snapshot (uses claude-sonnet-4-20250514 on server). */
-export async function runBirAnalysis(params: {
+/** POST /api/ai/schedule-review — schedule review analysis from Firestore XER snapshot (uses claude-sonnet-4-20250514 on server). */
+export async function runScheduleReview(params: {
   clientId: string;
   projectId: string;
   clientContext?: string;
-}): Promise<BirResponse> {
-  return postJson<BirResponse>("/api/ai/bir", params);
+}): Promise<ScheduleReviewResponse> {
+  return postJson<ScheduleReviewResponse>("/api/ai/schedule-review", params);
 }
 
-/** POST /api/ai/triage-impact-report — TRIAGE-IMPACT™ TIA-style Markdown report. */
-export async function runTriageImpactReport(body: {
+/** POST /api/ai/time-impact-narrative — TIA-style Markdown report. */
+export async function runTimeImpactNarrative(body: {
   projectName: string;
   scheduleFacts: Record<string, unknown>;
   impactingEvents: Array<{ description: string; date?: string; source?: string }>;
   ownerNarrative?: string;
   reliefSought?: string;
   analysisWindow?: { start?: string; end?: string };
-}): Promise<TriageResponse> {
-  return postJson<TriageResponse>("/api/ai/triage-impact-report", body);
+}): Promise<TimeImpactResponse> {
+  return postJson<TimeImpactResponse>("/api/ai/time-impact-narrative", body);
 }
 

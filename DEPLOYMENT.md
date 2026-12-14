@@ -72,7 +72,7 @@ Railway hosts your Express + Socket.io server.
 7. Click **Settings** → **Domains** → copy your Railway URL (e.g. `https://project-integrity.up.railway.app`)
 8. Go back to Variables → update `APP_URL` to that Railway URL
 
-**Verify it works:** Open `https://your-railway-url.up.railway.app/api/webhooks/smartpm` in browser — should return a 404 (not an error page). That means the server is running.
+**Verify it works:** Open `https://your-railway-url.up.railway.app/api/health` in browser — should return `{"ok":true,...}`. That means the server is running.
 
 ---
 

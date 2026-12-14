@@ -1,4 +1,4 @@
-# Model governance — Project Integrity™
+# Model governance — Project Integrity
 
 This repository follows the same policy as `C:\Exsto\MODEL-GOVERNANCE.md` (Exsto Cura operations machine).
 
@@ -6,7 +6,7 @@ This repository follows the same policy as `C:\Exsto\MODEL-GOVERNANCE.md` (Exsto
 
 | Use case | Model |
 |----------|--------|
-| Log summarization, schedule risk analysis, BIR™ / TRIAGE-IMPACT™-style outputs | `claude-sonnet-4-20250514` |
+| Log summarization, schedule risk analysis, Schedule review / time-impact narrative outputs | `claude-sonnet-4-20250514` |
 
 ## Implementation
 
@@ -15,4 +15,4 @@ This repository follows the same policy as `C:\Exsto\MODEL-GOVERNANCE.md` (Exsto
 
 ## Legacy / optional
 
-- `src/services/geminiService.ts` is **not** used by the main Express AI routes; Anthropic is the supported path for production analysis.
+- The former Gemini service was deleted in December 2026; Anthropic is the supported path for production analysis.
