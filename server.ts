@@ -15,7 +15,7 @@ import { getStorage } from "firebase-admin/storage";
 import { parseXer } from "./src/services/xerParser.js";
 import Anthropic from "@anthropic-ai/sdk";
 import { ANTHROPIC_MODEL } from "./src/config/anthropicModel.js";
-import { buildBirPrompt, buildTriageImpactPrompt } from "./src/prompts/methodologyPrompts.js";
+import { buildScheduleReviewPrompt, buildTimeImpactPrompt } from "./src/prompts/methodologyPrompts.js";
 
 process.on("uncaughtException", (err) => {
   console.error("UNCAUGHT_EXCEPTION", err);
@@ -116,69 +116,6 @@ async function startServer() {
     res.status(200).json({ ok: true, service: "project-integrity-api" });
   });
 
-  // n8n SmartPM PDF ingest → governance triage (Firestore audit trail)
-  app.post("/api/workflow/triage", async (req, res) => {
-    const scheduleId = String(req.body?.scheduleId ?? "").trim();
-    const projectName = String(req.body?.projectName ?? "").trim();
-    const healthScoreRaw = req.body?.healthScore;
-    const healthScore =
-      healthScoreRaw === null || healthScoreRaw === undefined || healthScoreRaw === ""
-        ? NaN
-        : Number(healthScoreRaw);
-    const riskFlags = Array.isArray(req.body?.riskFlags)
-      ? (req.body.riskFlags as unknown[]).map((x) => String(x))
-      : [];
-
-    if (!scheduleId || !projectName) {
-      res.status(400).json({ error: "scheduleId and projectName are required" });
-      return;
-    }
-
-    const triageId = randomUUID();
-    const scoreBad = Number.isFinite(healthScore) && healthScore < 60;
-    const tooManyRisks = riskFlags.length > 2;
-    const highRisk = scoreBad || tooManyRisks;
-    const riskLevel = highRisk ? "HIGH_RISK" : "NORMAL";
-
-    if (adminDb) {
-      try {
-        await adminDb
-          .collection("triage_events")
-          .doc(triageId)
-          .set({
-            scheduleId,
-            projectName,
-            healthScore: Number.isFinite(healthScore) ? healthScore : null,
-            riskFlags,
-            riskLevel,
-            highRiskFlag: highRisk,
-            highRiskReasons: [
-              ...(scoreBad ? ["health_score_below_60"] : []),
-              ...(tooManyRisks ? ["risk_flags_gt_2"] : []),
-            ],
-            createdAt: FieldValue.serverTimestamp(),
-            source: "smartpm_pdf_n8n",
-          });
-      } catch (e: any) {
-        console.error("/api/workflow/triage Firestore write failed:", e);
-        res.status(500).json({ error: e?.message || "Firestore write failed" });
-        return;
-      }
-    } else {
-      console.warn("/api/workflow/triage: Firestore not configured; triage logged to stdout only");
-      console.log("[triage_events]", {
-        triageId,
-        scheduleId,
-        projectName,
-        healthScore,
-        riskFlags,
-        riskLevel,
-      });
-    }
-
-    res.json({ ok: true, triageId, riskLevel });
-  });
-
   // OneDrive OAuth Configuration
   const ONEDRIVE_CLIENT_ID = process.env.ONEDRIVE_CLIENT_ID;
   const ONEDRIVE_CLIENT_SECRET = process.env.ONEDRIVE_CLIENT_SECRET;
@@ -195,8 +132,8 @@ async function startServer() {
     return "";
   }
 
-  /** Load XER-derived project doc + activity sample for BIR™ (low-float biased). */
-  async function loadBirPayloadFromFirestore(clientId: string, projectId: string) {
+  /** Load XER-derived project doc + activity sample for schedule review (low-float biased). */
+  async function loadScheduleReviewPayloadFromFirestore(clientId: string, projectId: string) {
     if (!adminDb) return null;
     const projectRef = adminDb.collection("clients").doc(clientId).collection("projects").doc(projectId);
     const snap = await projectRef.get();
@@ -224,135 +161,6 @@ async function startServer() {
       activitiesSample,
     };
   }
-
-  // API route for manual sync trigger
-  app.post("/api/workflow/sync", (req, res) => {
-    console.log("Manual Sync Triggered:", req.body);
-    
-    // Simulate a manual sync process
-    setTimeout(() => {
-      const logEntry = {
-        id: Date.now(),
-        time: new Date().toISOString().replace('T', ' ').substring(0, 19),
-        source: req.body.p6Type === 'eppm' ? "P6 EPPM" : "P6 Professional",
-        projectName: "Global",
-        action: "Manual Data Fetch",
-        status: "Success",
-        result: "Sync Completed",
-        isPending: false
-      };
-      io.emit("webhook_update", logEntry);
-    }, 2000);
-
-    res.json({ status: "Sync Initiated" });
-  });
-
-  // Webhook endpoint for Primavera P6 / OPC
-  app.post("/api/webhooks/primavera", (req, res) => {
-    console.log("Received Primavera Webhook:", req.body);
-    
-    const logEntry = {
-      id: Date.now(),
-      time: new Date().toISOString().replace('T', ' ').substring(0, 19),
-      source: "Primavera P6",
-      projectName: req.body.projectName || "Global",
-      action: "Webhook Update",
-      status: "Success",
-      result: `Received ${Object.keys(req.body).length} data points`,
-      isPending: false
-    };
-    
-    // Broadcast the update to all connected clients
-    io.emit("webhook_update", logEntry);
-    
-    res.status(200).json({ success: true, message: "Primavera Webhook Received" });
-  });
-
-  // Webhook endpoint for Acumen Fuse
-  app.post("/api/webhooks/acumen", (req, res) => {
-    console.log("Received Acumen Webhook:", req.body);
-    
-    const logEntry = {
-      id: Date.now(),
-      time: new Date().toISOString().replace('T', ' ').substring(0, 19),
-      source: "Acumen Fuse",
-      projectName: req.body.projectName || "Project Alpha",
-      action: "Analysis Webhook",
-      status: "Success",
-      result: "Real-time Analysis Complete",
-      isPending: false
-    };
-    
-    // Broadcast the update to all connected clients
-    io.emit("webhook_update", logEntry);
-    
-    res.status(200).json({ success: true, message: "Acumen Webhook Received" });
-  });
-
-  // Webhook endpoint specifically for the P6 Desktop PowerShell Script
-  app.post("/api/webhook/p6-trigger", (req, res) => {
-    console.log("Received P6 Desktop Trigger:", req.body);
-    
-    const projectId = req.body.projectId || "Unknown Project";
-    const source = req.body.source || "P6 Desktop Client";
-
-    const logEntry = {
-      id: Date.now(),
-      time: new Date().toISOString().replace('T', ' ').substring(0, 19),
-      source: source,
-      action: "Desktop Sync Trigger",
-      status: "Success",
-      result: `Syncing Project: ${projectId}`,
-      isPending: false
-    };
-    
-    // Broadcast the update to all connected clients
-    io.emit("webhook_update", logEntry);
-    
-    res.status(200).json({ success: true, message: `Trigger received for project ${projectId}` });
-  });
-
-  // Webhook endpoint for ALICE Technologies
-  app.post("/api/webhooks/alice", (req, res) => {
-    console.log("Received ALICE Webhook:", req.body);
-    
-    const logEntry = {
-      id: Date.now(),
-      time: new Date().toISOString().replace('T', ' ').substring(0, 19),
-      source: "ALICE Technologies",
-      projectName: req.body.projectName || "Project Alpha",
-      action: "Generative Scheduling",
-      status: "Success",
-      result: "Scenario Optimization Complete",
-      isPending: false
-    };
-    
-    // Broadcast the update to all connected clients
-    io.emit("webhook_update", logEntry);
-    
-    res.status(200).json({ success: true, message: "ALICE Webhook Received" });
-  });
-
-  // Webhook endpoint for SmartPM
-  app.post("/api/webhooks/smartpm", (req, res) => {
-    console.log("Received SmartPM Webhook:", req.body);
-    
-    const logEntry = {
-      id: Date.now(),
-      time: new Date().toISOString().replace('T', ' ').substring(0, 19),
-      source: "SmartPM",
-      projectName: req.body.projectName || "Project Alpha",
-      action: "Schedule Analytics",
-      status: "Success",
-      result: "SQI Analysis Complete",
-      isPending: false
-    };
-    
-    // Broadcast the update to all connected clients
-    io.emit("webhook_update", logEntry);
-    
-    res.status(200).json({ success: true, message: "SmartPM Webhook Received" });
-  });
 
   // --- Jira Integration Endpoints ---
 
@@ -389,43 +197,6 @@ async function startServer() {
     
     io.emit("webhook_update", logEntry);
     res.json({ success: true });
-  });
-
-  // Endpoint to trigger ALICE simulation
-  app.post("/api/workflow/alice-simulate", (req, res) => {
-    console.log("Triggering ALICE Simulation with parameters:", req.body);
-    
-    const { duration, optimizationGoal, constructionMethod } = req.body;
-
-    const logEntry = {
-      id: Date.now(),
-      time: new Date().toISOString().replace('T', ' ').substring(0, 19),
-      source: "ALICE Technologies",
-      projectName: req.body.projectName || "Project Alpha",
-      action: "Simulation Triggered",
-      status: "Pending",
-      result: `Goal: ${optimizationGoal}, Method: ${constructionMethod}`,
-      isPending: true
-    };
-    
-    io.emit("webhook_update", logEntry);
-
-    // Simulate async completion
-    setTimeout(() => {
-      const completeLog = {
-        id: Date.now(),
-        time: new Date().toISOString().replace('T', ' ').substring(0, 19),
-        source: "ALICE Technologies",
-        projectName: req.body.projectName || "Project Alpha",
-        action: "Simulation Complete",
-        status: "Success",
-        result: `Generated 3 scenarios in ${duration} days max`,
-        isPending: false
-      };
-      io.emit("webhook_update", completeLog);
-    }, 4000);
-    
-    res.status(200).json({ success: true, message: "ALICE Simulation Triggered" });
   });
 
   // Endpoint to cancel a workflow task
@@ -838,8 +609,8 @@ ${metricsText}`;
     }
   });
 
-  // --- P1: BIR™ — Claude analysis wired to XER parser output (Firestore or inline JSON) ---
-  app.post("/api/ai/bir", async (req, res) => {
+  // --- Schedule review — Claude analysis wired to XER parser output (Firestore or inline JSON) ---
+  app.post("/api/ai/schedule-review", async (req, res) => {
     if (!anthropic) return res.status(500).json({ error: "Anthropic API key not configured" });
     const clientContext = typeof req.body?.clientContext === "string" ? req.body.clientContext : undefined;
     let payload: {
@@ -865,11 +636,11 @@ ${metricsText}`;
           error: "Provide clientId + projectId, or parsedPayload { projectName, dataDate, summary, activitiesSample }",
         });
       }
-      payload = await loadBirPayloadFromFirestore(clientId, projectId);
+      payload = await loadScheduleReviewPayloadFromFirestore(clientId, projectId);
       if (!payload) return res.status(404).json({ error: "Project not found in Firestore" });
     }
 
-    const prompt = buildBirPrompt({
+    const prompt = buildScheduleReviewPrompt({
       projectName: payload.projectName,
       dataDate: payload.dataDate,
       summary: payload.summary,
@@ -884,15 +655,15 @@ ${metricsText}`;
         messages: [{ role: "user", content: prompt }],
       });
       const analysis = extractAnthropicText(response) || "No analysis generated.";
-      res.json({ analysis, model: ANTHROPIC_MODEL, methodology: "BIR™" });
+      res.json({ analysis, model: ANTHROPIC_MODEL, methodology: "Schedule review" });
     } catch (error: any) {
-      console.error("BIR error:", error);
-      res.status(500).json({ error: error?.message || "BIR analysis failed" });
+      console.error("Schedule review error:", error);
+      res.status(500).json({ error: error?.message || "Schedule review analysis failed" });
     }
   });
 
-  // --- P1: TRIAGE-IMPACT™ — structured TIA-style report generation ---
-  app.post("/api/ai/triage-impact-report", async (req, res) => {
+  // --- Time-impact narrative — structured TIA-style report generation ---
+  app.post("/api/ai/time-impact-narrative", async (req, res) => {
     if (!anthropic) return res.status(500).json({ error: "Anthropic API key not configured" });
     const projectName = String(req.body?.projectName ?? "").trim();
     if (!projectName) return res.status(400).json({ error: "projectName is required" });
@@ -905,7 +676,7 @@ ${metricsText}`;
       return res.status(400).json({ error: "impactingEvents array is required (at least one event)" });
     }
 
-    const prompt = buildTriageImpactPrompt({
+    const prompt = buildTimeImpactPrompt({
       projectName,
       scheduleFacts,
       impactingEvents,
@@ -924,10 +695,10 @@ ${metricsText}`;
         messages: [{ role: "user", content: prompt }],
       });
       const report = extractAnthropicText(response) || "No report generated.";
-      res.json({ report, model: ANTHROPIC_MODEL, methodology: "TRIAGE-IMPACT™" });
+      res.json({ report, model: ANTHROPIC_MODEL, methodology: "Time-impact narrative" });
     } catch (error: any) {
-      console.error("TRIAGE-IMPACT error:", error);
-      res.status(500).json({ error: error?.message || "TRIAGE-IMPACT report failed" });
+      console.error("Time-impact narrative error:", error);
+      res.status(500).json({ error: error?.message || "Time-impact narrative report failed" });
     }
   });
 

@@ -1,6 +1,8 @@
-# Project Integrity™
+# Project Integrity
 
 Internal AI-enabled project controls workspace for **Exsto Cura Consilium** — schedule intelligence, governance workflows, and manual **XER / CSV** ingest backed by **Firebase** (Firestore + optional Storage) with **Claude** analysis on the server.
+
+**Status:** Internal Exsto Cura tool. Manual XER/CSV ingest; SmartPM and Telegram integrations retired December 2026. No client data without per-client consent and tenancy controls.
 
 **Remote:** [github.com/exstocura1-web/project-integrity](https://github.com/exstocura1-web/project-integrity)
 

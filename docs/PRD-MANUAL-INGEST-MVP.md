@@ -1,4 +1,4 @@
-# PRD — Manual ingest MVP (Project Integrity™)
+# PRD — Manual ingest MVP (Project Integrity)
 
 ## Persona
 
@@ -21,7 +21,7 @@ Support **enterprise-realistic** intake: no dependency on client IT opening webh
 ## Non-goals (MVP)
 
 - Full P6 relationship graph analytics in UI.
-- Inbound Primavera / SmartPM / Jira **webhooks** as the primary enterprise path.
+- Inbound Primavera / Jira **webhooks** as the primary enterprise path. (SmartPM integration retired December 2026.)
 - External client self-service portal login.
 
 ## Security

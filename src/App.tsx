@@ -154,8 +154,8 @@ import {
   summarizeLogs,
   analyzeScheduleRisk,
   fetchPortfolioEngagements,
-  runBirAnalysis,
-  runTriageImpactReport,
+  runScheduleReview,
+  runTimeImpactNarrative,
 } from './services/claudeService';
 
 const API_BASE_URL = (
@@ -188,7 +188,7 @@ function slugifyProjectIdForUpload(raw: string, fallback: string) {
 }
 
 /** One line per event: optional "YYYY-MM-DD | description" or free text. */
-function parseTriageEventsLines(raw: string): { description: string; date?: string; source?: string }[] {
+function parseImpactingEventsLines(raw: string): { description: string; date?: string; source?: string }[] {
   return raw
     .split("\n")
     .map((l) => l.trim())
@@ -216,15 +216,8 @@ export default function App() {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [governanceRules, setGovernanceRules] = useState<GovernanceRule[]>([]);
   
-  const [isSyncing, setIsSyncing] = useState(false);
-  const [lastSync, setLastSync] = useState<any>(null);
   const [activeTab, setActiveTab] = useState('portfolio');
-  const [analyticsMetrics, setAnalyticsMetrics] = useState(MOCK_METRICS_HISTORY);
-  const [smartPmMetrics, setSmartPmMetrics] = useState({
-    compression: 14.2,
-    volatility: 'Medium',
-    healthScore: 84
-  });
+  const [analyticsMetrics] = useState(MOCK_METRICS_HISTORY);
   const [logs, setLogs] = useState<any[]>([]);
   const [socketConnected, setSocketConnected] = useState(false);
   
@@ -244,13 +237,11 @@ export default function App() {
   const [acumenDeploymentType, setAcumenDeploymentType] = useState('cloud');
   const [acumenLocalUrl, setAcumenLocalUrl] = useState('');
   const [aliceApiKey, setAliceApiKey] = useState('');
-  const [smartPmApiKey, setSmartPmApiKey] = useState('');
   
   // ALICE Simulation Parameters
   const [aliceDuration, setAliceDuration] = useState('365');
   const [aliceOptimizationGoal, setAliceOptimizationGoal] = useState('duration');
   const [aliceConstructionMethod, setAliceConstructionMethod] = useState('standard');
-  const [isAliceSimulating, setIsAliceSimulating] = useState(false);
 
   // OneDrive State
   const [oneDriveConnected, setOneDriveConnected] = useState(false);
@@ -268,17 +259,14 @@ export default function App() {
   const [portfolioLoading, setPortfolioLoading] = useState(false);
   const [portfolioErr, setPortfolioErr] = useState<string | null>(null);
   const [selectedEngagement, setSelectedEngagement] = useState<any | null>(null);
-  const [triageEventsText, setTriageEventsText] = useState(
+  const [impactingEventsText, setImpactingEventsText] = useState(
     "2026-03-01 | Owner-directed suspension of Area B concrete pours\n2026-03-15 | Revised drawing set R3 issued — structural"
   );
-  const [triageOwnerNotes, setTriageOwnerNotes] = useState("");
+  const [impactOwnerNotes, setImpactOwnerNotes] = useState("");
   const [methodologyOutput, setMethodologyOutput] = useState<string | null>(null);
   const [methodologyMeta, setMethodologyMeta] = useState<string | null>(null);
-  const [birRunning, setBirRunning] = useState(false);
-  const [triageRunning, setTriageRunning] = useState(false);
-
-  // Cancellation State
-  const [activeTask, setActiveTask] = useState<{ source: string, action: string } | null>(null);
+  const [scheduleReviewRunning, setScheduleReviewRunning] = useState(false);
+  const [timeImpactRunning, setTimeImpactRunning] = useState(false);
 
   // P6 Health Check State
   const [isCheckingP6Health, setIsCheckingP6Health] = useState(false);
@@ -713,7 +701,6 @@ try {
       }
 
       // Clear active task if it matches the log update
-      setActiveTask(null);
     });
 
     return () => {
@@ -926,117 +913,6 @@ try {
     const files = e.target.files;
     if (files) {
       processLocalFiles(Array.from(files) as File[]);
-    }
-  };
-
-  const handleCancelTask = async () => {
-    if (!activeTask) return;
-    
-    try {
-      await fetch(apiUrl('/api/workflow/cancel'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(activeTask)
-      });
-    } catch (e) {
-      console.error("Cancellation failed", e);
-    } finally {
-      setIsSyncing(false);
-      setIsAliceSimulating(false);
-      setActiveTask(null);
-    }
-  };
-
-  const triggerSync = async () => {
-    // Validation check
-    if (!p6Url || !p6Username || !p6Password || !acumenApiKey || !smartPmApiKey) {
-      setValidationError("Missing API Credentials. Please complete the Configuration tab.");
-      setActiveTab('config');
-      return;
-    }
-
-    setValidationError(null);
-    setIsSyncing(true);
-    setActiveTask({ source: "Global Sync", action: "Manual Data Fetch" });
-    try {
-      const response = await fetch(apiUrl('/api/workflow/sync'), { 
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          p6Type,
-          p6Url,
-          p6Username,
-          p6Password,
-          acumenApiKey,
-          smartPmApiKey
-        })
-      });
-      const data = await response.json();
-      setLastSync(data);
-      
-      setAnalyticsMetrics(prev => {
-        const updated = prev.map(m => ({
-          ...m,
-          spi: Math.max(0.8, Math.min(1.2, m.spi + (Math.random() - 0.5) * 0.05)),
-          cpi: Math.max(0.8, Math.min(1.2, m.cpi + (Math.random() - 0.5) * 0.05)),
-          variance: m.variance + (Math.random() - 0.5) * 2000
-        }));
-        
-        // Check rules for the latest data point
-        const latest = updated[updated.length - 1];
-        if (latest) {
-          checkGovernanceRules('SPI', latest.spi);
-          checkGovernanceRules('CPI', latest.cpi);
-        }
-        
-        return updated;
-      });
-
-      const newSmartPmMetrics = {
-        compression: parseFloat((10 + Math.random() * 10).toFixed(1)),
-        volatility: Math.random() > 0.5 ? 'Medium' : 'High',
-        healthScore: Math.floor(75 + Math.random() * 20)
-      };
-      
-      setSmartPmMetrics(newSmartPmMetrics);
-      
-      // Check rules for SmartPM metrics
-      checkGovernanceRules('Compression', newSmartPmMetrics.compression);
-      checkGovernanceRules('Health Score', newSmartPmMetrics.healthScore);
-    } catch (error) {
-      console.error('Sync failed', error);
-      setValidationError("Sync failed. Check network or credentials.");
-    } finally {
-      setIsSyncing(false);
-    }
-  };
-
-  const handleTriggerAlice = async () => {
-    if (!aliceApiKey) {
-      setValidationError("Missing ALICE API Key. Please configure it first.");
-      setActiveTab('config');
-      return;
-    }
-
-    setValidationError(null);
-    setIsAliceSimulating(true);
-    setActiveTask({ source: "ALICE Technologies", action: "Simulation" });
-    try {
-      await fetch(apiUrl('/api/workflow/alice-simulate'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          duration: aliceDuration,
-          optimizationGoal: aliceOptimizationGoal,
-          constructionMethod: aliceConstructionMethod
-        })
-      });
-      setActiveTab('logs');
-    } catch (error) {
-      console.error('ALICE simulation failed', error);
-      setValidationError("ALICE simulation failed. Check network or credentials.");
-    } finally {
-      setIsAliceSimulating(false);
     }
   };
 
@@ -1370,7 +1246,7 @@ try {
           </div>
           <div className="text-[10px] font-mono opacity-50 uppercase tracking-widest flex items-center gap-2">
             <span className={cn("w-2 h-2 rounded-full", socketConnected ? "bg-emerald-500" : "bg-red-500")} />
-            {socketConnected ? "Webhooks Active" : "Webhooks Offline"}
+            {socketConnected ? "Live Updates Active" : "Live Updates Offline"}
           </div>
         </div>
       </aside>
@@ -1401,22 +1277,6 @@ try {
                 {validationError}
               </div>
             )}
-            <button 
-              onClick={isSyncing ? handleCancelTask : triggerSync}
-              disabled={(!p6Url || !p6Username || !p6Password || !acumenApiKey || !smartPmApiKey) && !isSyncing}
-              className={cn(
-                "flex items-center gap-3 px-6 py-3 border border-[#141414] transition-all duration-300",
-                isSyncing 
-                  ? "bg-red-50 text-red-600 border-red-600 hover:bg-red-600 hover:text-white" 
-                  : "hover:bg-[#141414] hover:text-[#E4E3E0]",
-                (!p6Url || !p6Username || !p6Password || !acumenApiKey || !smartPmApiKey) && !isSyncing && "opacity-50 cursor-not-allowed"
-              )}
-            >
-              <RefreshCw className={cn("w-4 h-4", isSyncing && "animate-spin")} />
-              <span className="font-mono text-xs uppercase tracking-widest">
-                {isSyncing ? "Cancel Sync" : "Trigger Global Sync"}
-              </span>
-            </button>
           </div>
         </header>
 
@@ -1455,14 +1315,14 @@ try {
                   <div className="flex items-center gap-3">
                     <div className={cn(
                       "w-6 h-6 rounded-full border flex items-center justify-center text-[10px] font-mono",
-                      (aliceApiKey || smartPmApiKey) ? "bg-emerald-500 border-emerald-500 text-white" : "border-white/20 text-white/40"
+                      aliceApiKey ? "bg-emerald-500 border-emerald-500 text-white" : "border-white/20 text-white/40"
                     )}>
-                      {(aliceApiKey || smartPmApiKey) ? <Check className="w-3 h-3" /> : "02"}
+                      {aliceApiKey ? <Check className="w-3 h-3" /> : "02"}
                     </div>
                     <span className="font-mono text-[11px] uppercase tracking-widest">Enable AI Engines</span>
                   </div>
                   <p className="text-[11px] opacity-60 leading-relaxed font-mono pl-9">
-                    Provide API keys for ALICE (Simulation) or SmartPM (Analytics) to unlock predictive insights and recovery planning.
+                    Provide an API key for ALICE to unlock predictive insights and recovery planning.
                   </p>
                 </div>
 
@@ -1487,25 +1347,25 @@ try {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-px bg-[#141414] border border-[#141414] mb-12">
               <StatCard 
                 label="Schedule Quality" 
-                value={lastSync ? `${lastSync.metrics.scheduleQuality}%` : "91%"} 
+                value="91%" 
                 trend="+2.4%" 
                 icon={<BarChart3 className="w-4 h-4" />}
               />
               <StatCard 
                 label="Cost Performance (CPI)" 
-                value={lastSync ? lastSync.metrics.costPerformanceIndex : "0.98"} 
-                trend={lastSync ? (parseFloat(lastSync.metrics.costPerformanceIndex) >= 1 ? "Under Budget" : "Over Budget") : "Under Budget"} 
+                value="0.98" 
+                trend="Under Budget" 
                 icon={<Activity className="w-4 h-4 text-emerald-600" />}
               />
               <StatCard 
                 label="Schedule Index (SPI)" 
-                value={lastSync ? lastSync.metrics.schedulePerformanceIndex : "1.02"} 
+                value="1.02" 
                 trend="Stable" 
                 icon={<Clock className="w-4 h-4" />}
               />
               <StatCard 
                 label="Budget Variance" 
-                value={lastSync ? `$${(lastSync.metrics.budgetVariance / 1000).toFixed(1)}k` : "$12.4k"} 
+                value="$12.4k" 
                 trend="Success" 
                 icon={<Database className="w-4 h-4" />}
               />
@@ -1643,7 +1503,7 @@ try {
               <div>
                 <h3 className="font-serif italic text-3xl">Multi-Client Portfolio</h3>
                 <p className="font-mono text-[10px] uppercase tracking-widest opacity-50 mt-2">
-                  Schedule health from Firestore (XER ingest) — BIR™ and TRIAGE-IMPACT™ via Claude Sonnet
+                  Schedule health from Firestore (XER ingest) — schedule review and time-impact narrative via Claude Sonnet
                 </p>
               </div>
               <button
@@ -1737,7 +1597,7 @@ try {
                 <div className="border border-[#141414] bg-[#141414] text-[#E4E3E0] p-6">
                   <h4 className="font-serif italic text-lg mb-2">Methodology</h4>
                   <p className="font-mono text-[9px] uppercase tracking-widest opacity-60 leading-relaxed">
-                    Select a row, then run BIR™ (bid schedule intelligence) or TRIAGE-IMPACT™ (TIA-style narrative). Model:{" "}
+                    Select a row, then run schedule review (bid schedule intelligence) or time-impact narrative (TIA-style). Model:{" "}
                     <code className="text-emerald-400">claude-sonnet-4-20250514</code>
                   </p>
                   {!selectedEngagement ? (
@@ -1753,13 +1613,13 @@ try {
                       <div className="flex flex-col gap-2 pt-2">
                         <button
                           type="button"
-                          disabled={birRunning}
+                          disabled={scheduleReviewRunning}
                           onClick={async () => {
-                            setBirRunning(true);
+                            setScheduleReviewRunning(true);
                             setMethodologyOutput(null);
                             setMethodologyMeta(null);
                             try {
-                              const r = await runBirAnalysis({
+                              const r = await runScheduleReview({
                                 clientId: selectedEngagement.clientId,
                                 projectId: selectedEngagement.projectId,
                                 clientContext: `Portfolio engagement: ${selectedEngagement.clientLabel || selectedEngagement.clientId} — ${selectedEngagement.projectName}`,
@@ -1769,12 +1629,12 @@ try {
                             } catch (e: any) {
                               setMethodologyOutput(`**Error:** ${e?.message || e}`);
                             } finally {
-                              setBirRunning(false);
+                              setScheduleReviewRunning(false);
                             }
                           }}
                           className="w-full py-2 bg-emerald-600 text-white uppercase tracking-widest text-[9px] hover:bg-emerald-500 disabled:opacity-40"
                         >
-                          {birRunning ? "Running BIR™…" : "Run BIR™ analysis"}
+                          {scheduleReviewRunning ? "Running schedule review…" : "Run schedule review"}
                         </button>
                       </div>
                     </div>
@@ -1782,33 +1642,33 @@ try {
                 </div>
 
                 <div className="border border-[#141414] bg-white p-6 space-y-3">
-                  <h4 className="font-mono text-[10px] uppercase tracking-widest font-bold">TRIAGE-IMPACT™ inputs</h4>
+                  <h4 className="font-mono text-[10px] uppercase tracking-widest font-bold">Time-impact narrative inputs</h4>
                   <label className="block text-[9px] font-mono uppercase opacity-50">Impacting events (one per line)</label>
                   <textarea
-                    value={triageEventsText}
-                    onChange={(e) => setTriageEventsText(e.target.value)}
+                    value={impactingEventsText}
+                    onChange={(e) => setImpactingEventsText(e.target.value)}
                     rows={5}
                     className="w-full p-2 border border-[#141414] font-mono text-[10px] bg-transparent"
                   />
                   <label className="block text-[9px] font-mono uppercase opacity-50">Owner narrative (optional)</label>
                   <textarea
-                    value={triageOwnerNotes}
-                    onChange={(e) => setTriageOwnerNotes(e.target.value)}
+                    value={impactOwnerNotes}
+                    onChange={(e) => setImpactOwnerNotes(e.target.value)}
                     rows={3}
                     placeholder="Context for CO / delay dialogue…"
                     className="w-full p-2 border border-[#141414] font-mono text-[10px] bg-transparent"
                   />
                   <button
                     type="button"
-                    disabled={triageRunning || !selectedEngagement}
+                    disabled={timeImpactRunning || !selectedEngagement}
                     onClick={async () => {
                       if (!selectedEngagement) return;
-                      const events = parseTriageEventsLines(triageEventsText);
+                      const events = parseImpactingEventsLines(impactingEventsText);
                       if (!events.length) {
                         setMethodologyOutput("**Error:** Add at least one impacting event line.");
                         return;
                       }
-                      setTriageRunning(true);
+                      setTimeImpactRunning(true);
                       setMethodologyOutput(null);
                       setMethodologyMeta(null);
                       try {
@@ -1821,11 +1681,11 @@ try {
                           sourceFile: selectedEngagement.sourceFile,
                           portfolioHealth: selectedEngagement.health,
                         };
-                        const r = await runTriageImpactReport({
+                        const r = await runTimeImpactNarrative({
                           projectName: selectedEngagement.projectName,
                           scheduleFacts,
                           impactingEvents: events,
-                          ownerNarrative: triageOwnerNotes.trim() || undefined,
+                          ownerNarrative: impactOwnerNotes.trim() || undefined,
                           analysisWindow: selectedEngagement.dataDate
                             ? { end: String(selectedEngagement.dataDate) }
                             : undefined,
@@ -1835,12 +1695,12 @@ try {
                       } catch (e: any) {
                         setMethodologyOutput(`**Error:** ${e?.message || e}`);
                       } finally {
-                        setTriageRunning(false);
+                        setTimeImpactRunning(false);
                       }
                     }}
                     className="w-full py-2 border border-[#141414] font-mono text-[9px] uppercase tracking-widest hover:bg-[#141414] hover:text-white disabled:opacity-40"
                   >
-                    {triageRunning ? "Generating report…" : "Generate TRIAGE-IMPACT™ report"}
+                    {timeImpactRunning ? "Generating report…" : "Generate time-impact narrative"}
                   </button>
                 </div>
 
@@ -1890,13 +1750,6 @@ try {
                     <div className={cn("w-2 h-2 rounded-full", aliceApiKey ? "bg-emerald-500" : "bg-white/20")} />
                   </div>
                   <div className="font-serif italic text-lg">{aliceApiKey ? "Active" : "Disabled"}</div>
-                </div>
-                <div className="p-4 bg-white/5 border border-white/10">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="font-mono text-[9px] uppercase tracking-widest opacity-50">SmartPM Sync</span>
-                    <div className={cn("w-2 h-2 rounded-full", smartPmApiKey ? "bg-emerald-500" : "bg-white/20")} />
-                  </div>
-                  <div className="font-serif italic text-lg">{smartPmApiKey ? "Active" : "Disabled"}</div>
                 </div>
                 <div className="p-4 bg-white/5 border border-white/10">
                   <div className="flex items-center justify-between mb-2">
@@ -2390,27 +2243,6 @@ try {
                     </div>
                   </div>
 
-                  <div className="pt-2">
-                    <button 
-                      onClick={isAliceSimulating ? handleCancelTask : handleTriggerAlice} 
-                      disabled={(!aliceApiKey && !isAliceSimulating)} 
-                      className={cn(
-                        "w-full p-3 font-mono text-xs uppercase tracking-widest transition-colors flex items-center justify-center gap-2",
-                        isAliceSimulating 
-                          ? "bg-red-50 text-red-600 border border-red-600 hover:bg-red-600 hover:text-white"
-                          : "bg-[#141414] text-[#E4E3E0] hover:bg-black disabled:opacity-50"
-                      )}
-                    >
-                      {isAliceSimulating ? (
-                        <>
-                          <RefreshCw className="w-4 h-4 animate-spin" />
-                          Cancel Simulation
-                        </>
-                      ) : (
-                        "Run Generative Simulation"
-                      )}
-                    </button>
-                  </div>
 
                   <div className="p-4 bg-[#141414]/5 border border-dashed border-[#141414]/20">
                     <p className="text-[10px] font-mono opacity-70 leading-relaxed">
@@ -2428,66 +2260,6 @@ try {
                     <ul className="list-disc list-inside text-[11px] opacity-70 leading-relaxed font-mono mt-2 space-y-1">
                       <li><strong>Scenario Generation:</strong> Required to trigger generative scheduling simulations.</li>
                       <li><strong>Project Read:</strong> Required to fetch simulation results and optimized schedules.</li>
-                    </ul>
-                  </div>
-                </div>
-              </div>
-
-              {/* SmartPM Configuration */}
-              <div className="border border-[#141414] bg-white p-8">
-                <div className="flex justify-between items-start mb-6">
-                  <h3 className="font-serif italic text-2xl">SmartPM</h3>
-                  <div className="text-[10px] font-mono uppercase tracking-widest bg-[#141414] text-[#E4E3E0] px-2 py-1">
-                    Analytics
-                  </div>
-                </div>
-                <div className="space-y-4">
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <label className="block text-[10px] font-mono uppercase tracking-widest opacity-50">
-                        API Key
-                      </label>
-                      <a 
-                        href="https://app.smartpm.com/" 
-                        target="_blank" 
-                        rel="noopener noreferrer"
-                        className="text-[10px] font-mono uppercase tracking-widest text-blue-600 hover:underline flex items-center gap-1"
-                      >
-                        Get Key <ExternalLink className="w-2 h-2" />
-                      </a>
-                    </div>
-                    <input 
-                      type="password" 
-                      value={smartPmApiKey}
-                      onChange={(e) => setSmartPmApiKey(e.target.value)}
-                      placeholder="Enter SmartPM API Key"
-                      className={cn(
-                        "w-full p-3 border font-mono text-xs bg-transparent focus:outline-none focus:ring-1",
-                        !smartPmApiKey && validationError ? "border-red-500 focus:ring-red-500" : "border-[#141414] focus:ring-[#141414]"
-                      )}
-                    />
-                    {!smartPmApiKey && validationError && (
-                      <p className="text-[9px] font-mono text-red-500 mt-1 uppercase tracking-widest">
-                        * SmartPM API Key is required for global sync
-                      </p>
-                    )}
-                  </div>
-                  <div className="p-4 bg-[#141414]/5 border border-dashed border-[#141414]/20">
-                    <p className="text-[10px] font-mono opacity-70 leading-relaxed">
-                      Required for automated Schedule Quality Index (SQI) and delay analysis.
-                    </p>
-                  </div>
-                  <div className="p-4 bg-[#141414]/5 border border-dashed border-[#141414]/20 mt-4">
-                    <div className="flex items-center gap-2 text-[#141414] mb-2">
-                      <AlertTriangle className="w-4 h-4" />
-                      <span className="font-mono text-[10px] uppercase tracking-widest font-bold">Required API Permissions</span>
-                    </div>
-                    <p className="text-[11px] opacity-70 leading-relaxed font-mono">
-                      The integration account must have the following SmartPM API privileges enabled:
-                    </p>
-                    <ul className="list-disc list-inside text-[11px] opacity-70 leading-relaxed font-mono mt-2 space-y-1">
-                      <li><strong>Project Read/Write:</strong> Required to upload schedule updates.</li>
-                      <li><strong>Analytics Read:</strong> Required to fetch SQI and delay analysis metrics.</li>
                     </ul>
                   </div>
                 </div>
@@ -2743,47 +2515,6 @@ try {
                   <p className="text-[11px] opacity-70 leading-relaxed font-mono">
                     Enables the extraction of Resource Assignments and usage data, allowing for resource-constrained analysis and generative scheduling scenarios.
                   </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Webhook Instructions */}
-            <div className="border border-[#141414] bg-[#141414] text-[#E4E3E0] p-8">
-              <h3 className="font-serif italic text-2xl mb-4 text-white">Real-Time Webhook Integration</h3>
-              <p className="font-mono text-xs opacity-80 mb-6 leading-relaxed max-w-3xl">
-                To enable immediate data updates, configure your external systems to send HTTP POST requests to the endpoints below. The dashboard will update in real-time as data arrives.
-              </p>
-              
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
-                <div className="space-y-2">
-                  <div className="font-mono text-[10px] uppercase tracking-widest opacity-50">P6 Desktop Trigger URL</div>
-                  <div className="bg-black/50 p-3 font-mono text-xs border border-white/20 select-all overflow-x-auto whitespace-nowrap">
-                    {window.location.origin}/api/webhook/p6-trigger
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <div className="font-mono text-[10px] uppercase tracking-widest opacity-50">Primavera P6 Webhook URL</div>
-                  <div className="bg-black/50 p-3 font-mono text-xs border border-white/20 select-all overflow-x-auto whitespace-nowrap">
-                    {window.location.origin}/api/webhooks/primavera
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <div className="font-mono text-[10px] uppercase tracking-widest opacity-50">Acumen Fuse Webhook URL</div>
-                  <div className="bg-black/50 p-3 font-mono text-xs border border-white/20 select-all overflow-x-auto whitespace-nowrap">
-                    {window.location.origin}/api/webhooks/acumen
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <div className="font-mono text-[10px] uppercase tracking-widest opacity-50">ALICE Webhook URL</div>
-                  <div className="bg-black/50 p-3 font-mono text-xs border border-white/20 select-all overflow-x-auto whitespace-nowrap">
-                    {window.location.origin}/api/webhooks/alice
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <div className="font-mono text-[10px] uppercase tracking-widest opacity-50">SmartPM Webhook URL</div>
-                  <div className="bg-black/50 p-3 font-mono text-xs border border-white/20 select-all overflow-x-auto whitespace-nowrap">
-                    {window.location.origin}/api/webhooks/smartpm
-                  </div>
                 </div>
               </div>
             </div>
@@ -3108,59 +2839,6 @@ try {
                 </div>
               </div>
 
-              {/* SmartPM Source Card */}
-              <div className="border border-[#141414] bg-white p-8 relative">
-                <div className="absolute top-8 right-8 flex items-center gap-2">
-                  <span className="relative flex h-3 w-3">
-                    <span className={cn("animate-ping absolute inline-flex h-full w-full rounded-full opacity-75", smartPmApiKey ? "bg-emerald-400" : "bg-red-400")}></span>
-                    <span className={cn("relative inline-flex rounded-full h-3 w-3", smartPmApiKey ? "bg-emerald-500" : "bg-red-500")}></span>
-                  </span>
-                  <span className="font-mono text-[10px] uppercase tracking-widest">
-                    {smartPmApiKey ? "Connected" : "Disconnected"}
-                  </span>
-                </div>
-                <h4 className="font-serif italic text-xl mb-6">SmartPM</h4>
-                
-                <div className="space-y-4 font-mono text-xs">
-                  <div className="grid grid-cols-3 border-b border-[#141414]/10 pb-2">
-                    <span className="opacity-50 uppercase tracking-widest text-[10px]">Endpoint</span>
-                    <span className="col-span-2">api.smartpm.com/v2</span>
-                  </div>
-                  <div className="grid grid-cols-3 border-b border-[#141414]/10 pb-2">
-                    <span className="opacity-50 uppercase tracking-widest text-[10px]">Auth Type</span>
-                    <span className="col-span-2">Bearer Token (API Key)</span>
-                  </div>
-                  <div className="grid grid-cols-3 border-b border-[#141414]/10 pb-2">
-                    <span className="opacity-50 uppercase tracking-widest text-[10px]">Data Scope</span>
-                    <span className="col-span-2">Schedule Quality Index (SQI)</span>
-                  </div>
-                  {smartPmApiKey && (
-                    <div className="grid grid-cols-3 border-b border-[#141414]/10 pb-2">
-                      <span className="opacity-50 uppercase tracking-widest text-[10px]">Current SQI</span>
-                      <span className="col-span-2 font-bold text-emerald-600">
-                        {lastSync ? `${lastSync.metrics.scheduleQuality}%` : "88%"}
-                      </span>
-                    </div>
-                  )}
-                  <div className="grid grid-cols-3 border-b border-[#141414]/10 pb-2">
-                    <span className="opacity-50 uppercase tracking-widest text-[10px]">Ingestion Health</span>
-                    <span className="col-span-2 flex items-center gap-2">
-                      {smartPmApiKey ? (
-                        <>
-                          <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                          <span className="text-emerald-700">Ready for analytics</span>
-                        </>
-                      ) : (
-                        <>
-                          <AlertTriangle className="w-3 h-3 text-amber-600" />
-                          <span className="text-amber-700">Awaiting Configuration</span>
-                        </>
-                      )}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
               {/* SharePoint Email Scraper Source Card */}
               <div className="border border-[#141414] bg-white p-8 relative">
                 <div className="absolute top-8 right-8 flex flex-col items-end gap-1">
@@ -3360,16 +3038,6 @@ try {
                   {isAnalyzingRisk ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Cpu className="w-3 h-3" />}
                   AI Risk Analysis
                 </button>
-                <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-widest bg-emerald-50 text-emerald-600 px-3 py-1 border border-emerald-200">
-                  <Activity className="w-3 h-3" />
-                  SmartPM Sync Active
-                </div>
-                <button 
-                  onClick={() => triggerSync()}
-                  className="px-4 py-1 border border-[#141414] font-mono text-[10px] uppercase tracking-widest hover:bg-[#141414] hover:text-white transition-all"
-                >
-                  Refresh Data
-                </button>
               </div>
             </div>
 
@@ -3456,7 +3124,7 @@ try {
                     <p className="font-mono text-[10px] uppercase tracking-widest opacity-50">Monthly Budget Variance ($)</p>
                   </div>
                   <div className="font-mono text-[9px] uppercase tracking-widest opacity-50">
-                    Source: SmartPM / P6
+                    Source: P6
                   </div>
                 </div>
                 <div className="h-[300px] w-full">
@@ -3497,42 +3165,6 @@ try {
               </div>
             </div>
 
-            {/* SmartPM Integration Details */}
-            <div className="border border-[#141414] bg-[#141414] text-[#E4E3E0] p-8">
-              <div className="flex items-center gap-4 mb-6">
-                <div className="w-12 h-12 border border-white/20 flex items-center justify-center">
-                  <Database className="w-6 h-6 text-emerald-400" />
-                </div>
-                <div>
-                  <h4 className="font-serif italic text-2xl">SmartPM Advanced Analytics</h4>
-                  <p className="font-mono text-[10px] uppercase tracking-widest opacity-50">Deep Schedule Health & Critical Path Analysis</p>
-                </div>
-              </div>
-              
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-                <div className="p-6 bg-white/5 border border-white/10 space-y-3">
-                  <div className="font-mono text-[10px] uppercase tracking-widest font-bold text-emerald-400">Compression Index</div>
-                  <div className="text-3xl font-serif italic">{smartPmMetrics.compression}%</div>
-                  <p className="text-[11px] opacity-60 leading-relaxed font-mono">
-                    High compression detected in Phase 3. ALICE has suggested 4 recovery scenarios.
-                  </p>
-                </div>
-                <div className="p-6 bg-white/5 border border-white/10 space-y-3">
-                  <div className="font-mono text-[10px] uppercase tracking-widest font-bold text-emerald-400">Critical Path Volatility</div>
-                  <div className="text-3xl font-serif italic">{smartPmMetrics.volatility}</div>
-                  <p className="text-[11px] opacity-60 leading-relaxed font-mono">
-                    32% of activities on the critical path have shifted in the last 30 days.
-                  </p>
-                </div>
-                <div className="p-6 bg-white/5 border border-white/10 space-y-3">
-                  <div className="font-mono text-[10px] uppercase tracking-widest font-bold text-emerald-400">Project Health Score</div>
-                  <div className="text-3xl font-serif italic">{smartPmMetrics.healthScore}/100</div>
-                  <p className="text-[11px] opacity-60 leading-relaxed font-mono">
-                    Based on SmartPM's proprietary schedule integrity algorithms.
-                  </p>
-                </div>
-              </div>
-            </div>
           </section>
         )}
 
